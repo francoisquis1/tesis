@@ -1,0 +1,98 @@
+services:
+
+  gitea:
+    image: gitea/gitea:latest
+    container_name: gitea
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+      - "222:22"
+    volumes:
+      - gitea_data:/data
+      - ./gitea/app.ini:/data/gitea/conf/app.ini
+    environment:
+      - USER_UID=1000
+      - USER_GID=1000
+      - GITEA__security__INSTALL_LOCK=true
+
+  jenkins:
+    build: ./jenkins
+    container_name: jenkins
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - jenkins_data:/var/jenkins_home
+      - //var/run/docker.sock:/var/run/docker.sock
+      - app_data:/var/www/html
+    environment:
+      - CASC_JENKINS_CONFIG=/var/jenkins_home/casc.yml
+    depends_on:
+      - gitea
+
+  app:
+    image: php:8.2-apache
+    container_name: app-php
+    restart: unless-stopped
+    ports:
+      - "8090:80"
+    volumes:
+      - app_data:/var/www/html
+
+  postgres:
+    image: postgres:15
+    container_name: sonar-postgres
+    restart: unless-stopped
+    environment:
+      - POSTGRES_USER=sonar
+      - POSTGRES_PASSWORD=sonar123
+      - POSTGRES_DB=sonarqube
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sonar -d sonarqube"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  sonarqube:
+    image: sonarqube:lts-community
+    container_name: sonarqube
+    restart: unless-stopped
+    ports:
+      - "9000:9000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      - SONAR_JDBC_URL=jdbc:postgresql://postgres:5432/sonarqube
+      - SONAR_JDBC_USERNAME=sonar
+      - SONAR_JDBC_PASSWORD=sonar123
+      - SONAR_ES_BOOTSTRAP_CHECKS_DISABLE=true   # necesario en WSL2/dev
+    volumes:
+      - sonarqube_data:/opt/sonarqube/data
+      - sonarqube_logs:/opt/sonarqube/logs
+      - sonarqube_extensions:/opt/sonarqube/extensions
+
+  setup:
+    image: alpine:latest
+    container_name: setup
+    restart: "no"
+    depends_on:
+      - gitea
+      - jenkins
+      - app
+      - sonarqube
+    volumes:
+      - ./setup.sh:/setup.sh
+      - //var/run/docker.sock:/var/run/docker.sock
+    entrypoint: ["sh", "-c", "apk add --no-cache curl docker-cli jq && sh /setup.sh"]
+
+volumes:
+  gitea_data:
+  jenkins_data:
+  app_data:
+  postgres_data:
+  sonarqube_data:
+  sonarqube_logs:
+  sonarqube_extensions:

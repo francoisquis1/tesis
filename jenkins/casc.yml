@@ -1,0 +1,45 @@
+jenkins:
+  systemMessage: "CI/CD Lab TECSUP - Listo para usar"
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: "admin"
+          password: "admin123"
+  authorizationStrategy:
+    loggedInUsersCanDoAnything:
+      allowAnonymousRead: true
+
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          - usernamePassword:
+              id: "gitea-credentials"
+              username: "admin"
+              password: "admin123"
+              description: "Credenciales Gitea"
+          # sonarqube-token se crea en runtime por setup.sh
+
+jobs:
+  - script: |
+      multibranchPipelineJob('PHP-Pipeline') {
+        description('Pipeline CI/CD para aplicación PHP')
+        branchSources {
+          git {
+            id('php-app-source')
+            remote('http://gitea:3000/admin/php-app.git')
+            credentialsId('gitea-credentials')
+          }
+        }
+        factory {
+          workflowBranchProjectFactory {
+            scriptPath('Jenkinsfile')
+          }
+        }
+        triggers {
+          periodicFolderTrigger {
+            interval('2m')
+          }
+        }
+      }
